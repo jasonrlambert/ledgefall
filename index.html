@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledgefall</title>
+<meta name="claude:search" content="Ledgefall is a lunar landing arcade game: steer a small lander with thrust and rotation and set it down gently on flat ledges in jagged moon mountains. Narrow ledges score more, fuel runs out, and gravity and wind get harder each level. It has a starry night sky with Earth overhead, a gold-foil lander, an instrument panel and touch buttons. A moon lander, gravity and thrust game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0e1f;--panel:#141a33;--edge:#2a3463;--ink:#e9ecf6;--dim:#9aa3c7;--ok:#5ee6ff;--bad:#ff8a3d;--gold:#ffb347}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:12px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;color:var(--gold);font-weight:700}
+header p{margin:0;color:var(--dim)}
+.console{background:var(--panel);border:2px solid var(--edge);border-radius:18px;padding:12px;box-shadow:0 20px 60px #0008}
+canvas{display:block;width:100%;aspect-ratio:5/3;border-radius:10px;background:#050816;touch-action:none}
+.hud{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
+.hud div{background:#0d1229;border:1px solid var(--edge);border-radius:10px;padding:6px 10px}
+.hud span{display:block;font-size:13px;color:var(--dim)}
+.hud b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.hud .fuel{grid-column:span 2}
+.bar{height:8px;background:#232b52;border-radius:4px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold);width:100%;transition:width .1s}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.pad{display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px;margin-top:12px}
+.pad button{font:600 18px "Chakra Petch",sans-serif;min-height:56px;border-radius:12px;border:2px solid var(--edge);background:#1c2448;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+.pad button.on{background:var(--gold);color:#1a1300;border-color:var(--gold)}
+.pad button:focus-visible,.row button:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-top:12px;color:var(--dim);font-size:14px}
+.row button{font:600 15px "Chakra Petch",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--edge);background:transparent;color:var(--ink);cursor:pointer}
+kbd{font:inherit;color:var(--ink);background:#232b52;border-radius:5px;padding:0 6px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Ledgefall</h1><p>Land on the flat ledges. Narrow ledges score more.</p></header>
+<section class="console">
+<canvas id="cv" aria-label="Game screen"></canvas>
+<div class="hud">
+<div><span>Score</span><b id="h-sc">0</b></div>
+<div><span>Best</span><b id="h-bs">0</b></div>
+<div><span>Level</span><b id="h-lv">1</b></div>
+<div><span>Landers</span><b id="h-sh">3</b></div>
+<div class="fuel"><span>Fuel</span><b id="h-fu">900</b><div class="bar"><i id="h-fb"></i></div></div>
+<div><span>Altitude</span><b id="h-al">0</b></div>
+<div><span>Sideways</span><b id="h-hs">0</b></div>
+<div><span>Down speed</span><b id="h-vs">0</b></div>
+<div><span>Tilt</span><b id="h-ti">0°</b></div>
+<div><span>Wind</span><b id="h-wi">calm</b></div>
+</div>
+<div class="pad">
+<button id="b-l" aria-label="Turn left">◀ Turn</button>
+<button id="b-t" aria-label="Thrust">Thrust</button>
+<button id="b-r" aria-label="Turn right">Turn ▶</button>
+</div>
+<div class="row">
+<span>Keys: <kbd>↑</kbd> <kbd>W</kbd> or <kbd>Space</kbd> thrust · <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>P</kbd> pause · <kbd>M</kbd> sound</span>
+<span><button id="b-p">Pause</button> <button id="b-m">Sound on</button></span>
+</div>
+</section>
+</main>
+<script>
+{
+const W=1200,H=720,G0=20,T=52,ROT=2.4,BURN=55,FMAX=1500;
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let sc=1;
+const fit=()=>{const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.width*H/W*d);sc=cv.width/W};
+const ro=new ResizeObserver(fit);ro.observe(cv);fit();
+
+const R=(a,b)=>a+Math.random()*(b-a);
+const stars=Array.from({length:170},()=>({x:R(0,W),y:R(0,H*0.75),r:R(0.4,1.6),p:R(0,6)}));
+let best=0;try{best=+localStorage.getItem('ledgefall-best')||0}catch(e){}
+
+let st='title',paused=false,muted=false;
+let level=1,score=0,ships=3,fuel=900,g=G0,wind=0;
+let pts=[],back=[],pads=[];
+let s={x:120,y:90,vx:35,vy:0,a:0};
+let parts=[],msg=null,thrusting=false,clock=0;
+const keys={L:false,R:false,T:false};
+
+function gen(){
+  const shrink=Math.max(0.62,1-0.07*(level-1));
+  let defs=level>=4?[{m:2,w:105},{m:4,w:66},{m:6,w:50}]:[{m:2,w:120},{m:3,w:85},{m:5,w:60}];
+  defs=defs.map(d=>({m:d.m,w:Math.max(44,Math.round(d.w*shrink))})).sort(()=>Math.random()-0.5);
+  const sw=(W-120)/defs.length;
+  pads=defs.map((d,i)=>{const x0=Math.round(60+i*sw+R(10,sw-d.w-10));return{m:d.m,x0,x1:x0+d.w,y:Math.round(H*R(0.42,0.84))}});
+  pts=[];let x=0,y=H*R(0.55,0.85),pi=0;pts.push({x,y});
+  while(x<W){
+    const p=pads[pi],step=R(18,44);
+    if(p&&x+step>=p.x0){pts.push({x:p.x0,y:p.y},{x:p.x1,y:p.y});x=p.x1;y=p.y;pi++;continue}
+    x=Math.min(W,x+step);y+=R(-45,45);
+    if(Math.random()<0.12)y-=R(40,90);
+    if(p&&p.x0-x<160)y+=(p.y-y)*0.3;
+    y=Math.max(H*0.32,Math.min(H*0.96,y));pts.push({x,y});
+  }
+  back=[];let by=H*R(0.4,0.55);
+  for(let bx=0;bx<=W+40;bx+=R(30,60)){by=Math.max(H*0.28,Math.min(H*0.62,by+R(-40,40)));back.push({x:bx,y:by})}
+}
+function ground(x){
+  if(x<=0)return pts[0].y;
+  for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1];if(x>=a.x&&x<=b.x){const t=b.x===a.x?0:(x-a.x)/(b.x-a.x);return a.y+(b.y-a.y)*t}}
+  return pts[pts.length-1].y;
+}
+const toW=(lx,ly)=>{const c=Math.cos(s.a),n=Math.sin(s.a);return{x:s.x+lx*c-ly*n,y:s.y+lx*n+ly*c}};
+
+function spawn(){s={x:R(90,160),y:80,vx:R(25,45),vy:0,a:0};thrusting=false;msg=null;st='fly'}
+function newGame(){level=1;score=0;ships=3;fuel=900;setLevel();spawn()}
+function setLevel(){g=Math.min(32,G0+1.6*(level-1));wind=level>=3?Math.round(R(-1,1)*Math.min(10,2+level)*10)/10:0;gen()}
+
+function land(p){
+  const soft=s.vy<12,base=50*p.m,bonus=soft?50*p.m:0,fb=60*p.m;
+  score+=base+bonus;fuel=Math.min(FMAX,fuel+fb);
+  s.y=p.y-16;s.a=0;s.vx=s.vy=0;st='landed';
+  msg={t:soft?'Feather landing':'Touchdown',l:[`×${p.m} ledge: +${base+bonus} points`+(soft?' (soft bonus)':''),`+${fb} fuel`,'Space or Thrust for the next level']};
+  beep(660,0.12);setTimeout(()=>beep(990,0.18),130);saveBest();
+}
+function crash(why){
+  st='crashed';ships--;boom();
+  for(let i=0;i<70;i++){const a=R(0,6.28),v=R(30,220);parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,l:R(0.6,1.6),m:1.6,c:Math.random()<0.5?'#ffb347':'#cfd3dc',z:R(1.5,3.5),gr:1})}
+  if(ships<=0){st='over';saveBest();msg={t:'Mission over',l:[why,`Final score ${score}`,'Space or Thrust to play again']}}
+  else{if(fuel<250)fuel=250;msg={t:'Lander lost',l:[why,`${ships} lander${ships>1?'s':''} left`,'Space or Thrust to try this level again']}}
+}
+function saveBest(){if(score>best){best=score;try{localStorage.setItem('ledgefall-best',best)}catch(e){}}}
+
+function step(h){
+  if(keys.L)s.a-=ROT*h;if(keys.R)s.a+=ROT*h;
+  if(s.a>Math.PI)s.a-=2*Math.PI;if(s.a<-Math.PI)s.a+=2*Math.PI;
+  thrusting=keys.T&&fuel>0;let ax=0,ay=0;
+  if(thrusting){fuel=Math.max(0,fuel-BURN*h);ax=Math.sin(s.a)*T;ay=-Math.cos(s.a)*T}
+  s.vx+=(ax+wind)*h;s.vy+=(ay+g)*h;s.x+=s.vx*h;s.y+=s.vy*h;
+  if(s.x<0)s.x+=W;if(s.x>W)s.x-=W;
+  const f1=toW(-15,16),f2=toW(15,16);
+  const feet=f1.y>=ground(f1.x)||f2.y>=ground(f2.x);
+  let hull=false;
+  for(let k=0;k<8&&!hull;k++){const p=toW(12*Math.cos(k*Math.PI/4),-4+12*Math.sin(k*Math.PI/4));if(p.y>=ground(p.x))hull=true}
+  if(hull&&!feet)return crash('You clipped the mountainside.');
+  if(!feet)return;
+  const lo=Math.min(f1.x,f2.x),hi=Math.max(f1.x,f2.x);
+  const p=pads.find(q=>lo>=q.x0-2&&hi<=q.x1+2);
+  if(!p)return crash('You missed the ledge.');
+  const deg=Math.abs(s.a*180/Math.PI);
+  if(deg>12)return crash(`You came down tilted (${deg.toFixed(0)}°).`);
+  if(s.vy>28)return crash(`You hit too hard (${(s.vy/10).toFixed(1)} m/s down).`);
+  if(Math.abs(s.vx)>16)return crash(`You were sliding sideways (${(Math.abs(s.vx)/10).toFixed(1)} m/s).`);
+  land(p);
+}
+
+function emit(dt){
+  if(!thrusting||st!=='fly')return;
+  const n=toW(0,13),dx=-Math.sin(s.a),dy=Math.cos(s.a);
+  for(let i=0;i<3;i++)parts.push({x:n.x,y:n.y,vx:s.vx+dx*R(80,140)+R(-20,20),vy:s.vy+dy*R(80,140)+R(-20,20),l:R(0.25,0.5),m:0.5,c:'#ffb347',z:R(1.5,3),gr:0});
+  const gy=ground(s.x),alt=gy-(s.y+16);
+  if(alt<70&&Math.random()<0.8)for(let i=0;i<2;i++){const d=Math.random()<0.5?-1:1;parts.push({x:s.x+R(-10,10),y:gy-2,vx:d*R(40,120),vy:R(-30,-5),l:R(0.4,0.9),m:0.9,c:'#9a9daa',z:R(1.5,3),gr:0})}
+}
+function updParts(dt){
+  for(const p of parts){p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.gr)p.vy+=g*2*dt;p.vx*=0.99}
+  parts=parts.filter(p=>p.l>0);
+}
+
+function drawSky(){
+  const gr=ctx.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#050816');gr.addColorStop(1,'#141c45');
+  ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+  for(const t of stars){ctx.globalAlpha=0.55+0.45*Math.sin(clock*1.5+t.p);ctx.fillStyle='#fff';ctx.fillRect(t.x,t.y,t.r,t.r)}
+  ctx.globalAlpha=1;
+  const ex=W*0.83,ey=H*0.15,er=34;
+  ctx.save();ctx.beginPath();ctx.arc(ex,ey,er,0,7);ctx.clip();
+  ctx.fillStyle='#2f7fd8';ctx.fillRect(ex-er,ey-er,er*2,er*2);
+  ctx.fillStyle='#4fa36b';
+  [[-12,-10,14,9],[8,6,12,8],[-4,14,9,5],[14,-16,7,5]].forEach(([x,y,a,b])=>{ctx.beginPath();ctx.ellipse(ex+x,ey+y,a,b,0.4,0,7);ctx.fill()});
+  ctx.fillStyle='#ffffff55';ctx.beginPath();ctx.ellipse(ex-6,ey-2,26,5,-0.3,0,7);ctx.fill();
+  ctx.fillStyle='#050816d0';ctx.beginPath();ctx.arc(ex+18,ey+6,er+4,0,7);ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle='#7fb6ff55';ctx.lineWidth=3;ctx.beginPath();ctx.arc(ex,ey,er+2,0,7);ctx.stroke();
+}
+function drawLand(){
+  ctx.fillStyle='#1d2244';ctx.beginPath();ctx.moveTo(0,H);back.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(W,H);ctx.fill();
+  const gr=ctx.createLinearGradient(0,H*0.3,0,H);gr.addColorStop(0,'#7a7d8c');gr.addColorStop(1,'#2a2c38');
+  ctx.fillStyle=gr;ctx.beginPath();ctx.moveTo(0,H);pts.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+  ctx.save();ctx.clip();
+  ctx.fillStyle='#00000026';
+  for(let i=0;i<pts.length;i+=3){const p=pts[i];ctx.beginPath();ctx.ellipse(p.x+8,p.y+40+(i*37)%90,10+(i*13)%18,4+(i*7)%5,0,0,7);ctx.fill()}
+  ctx.restore();
+  ctx.strokeStyle='#d4d6df';ctx.lineWidth=1.6;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();
+  for(const p of pads){
+    ctx.strokeStyle='#efe9cc';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(p.x0,p.y+1);ctx.lineTo(p.x1,p.y+1);ctx.stroke();
+    const on=Math.sin(clock*5+p.x0)>0;ctx.fillStyle=on?'#5ee6ff':'#1f5b6a';
+    ctx.beginPath();ctx.arc(p.x0+3,p.y-3,3,0,7);ctx.arc(p.x1-3,p.y-3,3,0,7);ctx.fill();
+    ctx.fillStyle='#ffb347';ctx.font='600 20px "Chakra Petch",sans-serif';ctx.textAlign='center';ctx.fillText(`×${p.m}`,(p.x0+p.x1)/2,p.y-14);
+  }
+}
+function drawShip(){
+  if(st==='crashed'||st==='over')return;
+  ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.a);
+  if(thrusting&&st==='fly'){
+    const L=16+Math.random()*12;
+    ctx.fillStyle='#ff8a3d';ctx.beginPath();ctx.moveTo(-6,13);ctx.lineTo(0,13+L);ctx.lineTo(6,13);ctx.fill();
+    ctx.fillStyle='#ffe08a';ctx.beginPath();ctx.moveTo(-3,13);ctx.lineTo(0,13+L*0.55);ctx.lineTo(3,13);ctx.fill();
+  }
+  ctx.strokeStyle='#cfd3dc';ctx.lineWidth=2.5;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(-9,5);ctx.lineTo(-15,16);ctx.moveTo(9,5);ctx.lineTo(15,16);ctx.moveTo(-19,16);ctx.lineTo(-11,16);ctx.moveTo(11,16);ctx.lineTo(19,16);ctx.stroke();
+  ctx.fillStyle='#5a5f6e';ctx.beginPath();ctx.moveTo(-4,8);ctx.lineTo(4,8);ctx.lineTo(6,13);ctx.lineTo(-6,13);ctx.fill();
+  ctx.fillStyle='#d9a441';ctx.beginPath();ctx.moveTo(-13,-2);ctx.lineTo(13,-2);ctx.lineTo(10,9);ctx.lineTo(-10,9);ctx.fill();
+  ctx.strokeStyle='#a8761e';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(-5,-2);ctx.lineTo(-4,9);ctx.moveTo(5,-2);ctx.lineTo(4,9);ctx.stroke();
+  ctx.fillStyle='#e9ecf2';ctx.beginPath();ctx.arc(0,-9,9.5,0,7);ctx.fill();
+  ctx.fillStyle='#1b2a4a';ctx.beginPath();ctx.ellipse(2.5,-10,4.5,3.6,0,0,7);ctx.fill();
+  ctx.fillStyle='#8fd0ff';ctx.beginPath();ctx.arc(1,-11.5,1.3,0,7);ctx.fill();
+  ctx.strokeStyle='#cfd3dc';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(-6,-16);ctx.lineTo(-9,-24);ctx.stroke();
+  ctx.fillStyle='#ff8a3d';ctx.beginPath();ctx.arc(-9,-24,2,0,7);ctx.fill();
+  ctx.restore();
+  if(s.y<-10){ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(s.x,6);ctx.lineTo(s.x-8,20);ctx.lineTo(s.x+8,20);ctx.fill()}
+}
+function drawParts(){for(const p of parts){ctx.globalAlpha=Math.max(0,Math.min(1,p.l/p.m));ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,p.z,p.z)}ctx.globalAlpha=1}
+function panel(t,lines){
+  const w=560,h=90+lines.length*32,x=(W-w)/2,y=(H-h)/2-40;
+  ctx.fillStyle='#0a0e1fe6';ctx.strokeStyle='#2a3463';ctx.lineWidth=2;
+  ctx.beginPath();ctx.roundRect(x,y,w,h,16);ctx.fill();ctx.stroke();
+  ctx.textAlign='center';ctx.fillStyle='#ffb347';ctx.font='700 40px "Chakra Petch",sans-serif';ctx.fillText(t,W/2,y+54);
+  ctx.fillStyle='#e9ecf6';ctx.font='500 20px "Chakra Petch",sans-serif';
+  lines.forEach((l,i)=>ctx.fillText(l,W/2,y+94+i*32));
+}
+function draw(){
+  ctx.setTransform(sc,0,0,sc,0,0);
+  drawSky();drawLand();drawParts();drawShip();
+  if(st==='title')panel('Ledgefall',['Set the lander down on a flat ledge.','Come in slow, upright and steady.','Narrow ledges score more.','Space or Thrust to launch']);
+  else if(msg)panel(msg.t,msg.l);
+  else if(paused)panel('Paused',['P or the Pause button to resume']);
+}
+
+let hudTick=0;
+function hud(){
+  if(++hudTick%4)return;
+  const set=(id,v,c)=>{const e=$(id);e.textContent=v;if(c!==undefined)e.className=c};
+  set('h-sc',score);set('h-bs',best);set('h-lv',level);set('h-sh',ships);
+  set('h-fu',Math.round(fuel),fuel<150?'bad':'');$('h-fb').style.width=(fuel/FMAX*100)+'%';
+  const alt=Math.max(0,ground(s.x)-(s.y+16));set('h-al',Math.round(alt));
+  const hv=s.vx/10,vv=s.vy/10,deg=s.a*180/Math.PI;
+  set('h-hs',(hv<0?'← ':hv>0?'→ ':'')+Math.abs(hv).toFixed(1),Math.abs(s.vx)<=16?'ok':'bad');
+  set('h-vs',(vv<0?'↑ ':'↓ ')+Math.abs(vv).toFixed(1),s.vy<=28?'ok':'bad');
+  set('h-ti',Math.abs(deg).toFixed(0)+'°',Math.abs(deg)<=12?'ok':'bad');
+  set('h-wi',wind?(wind<0?'← ':'→ ')+Math.abs(wind/10).toFixed(1):'calm');
+}
+
+let AC=null,tg=null;
+function audio(){
+  if(AC)return;
+  try{
+    AC=new AudioContext();
+    const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+    AC.noise=b;
+    const src=AC.createBufferSource();src.buffer=b;src.loop=true;
+    const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=500;
+    tg=AC.createGain();tg.gain.value=0;src.connect(f).connect(tg).connect(AC.destination);src.start();
+  }catch(e){AC=null}
+}
+function thrustSound(){if(tg)tg.gain.setTargetAtTime(thrusting&&st==='fly'&&!paused&&!muted?0.2:0,AC.currentTime,0.03)}
+function boom(){
+  if(!AC||muted)return;
+  const src=AC.createBufferSource();src.buffer=AC.noise;
+  const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(1200,AC.currentTime);f.frequency.exponentialRampToValueAtTime(80,AC.currentTime+1.2);
+  const gn=AC.createGain();gn.gain.setValueAtTime(0.7,AC.currentTime);gn.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+1.3);
+  src.connect(f).connect(gn).connect(AC.destination);src.start();src.stop(AC.currentTime+1.4);
+}
+function beep(fr,d){
+  if(!AC||muted)return;
+  const o=AC.createOscillator(),gn=AC.createGain();o.type='triangle';o.frequency.value=fr;
+  gn.gain.setValueAtTime(0.15,AC.currentTime);gn.gain.exponentialRampToValueAtTime(0.001,AC.currentTime+d);
+  o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+d+0.02);
+}
+
+function go(){
+  audio();if(AC&&AC.state==='suspended')AC.resume();
+  if(st==='title'||st==='over'){newGame();return true}
+  if(st==='landed'){level++;setLevel();spawn();return true}
+  if(st==='crashed'){spawn();return true}
+  return false;
+}
+function pause(){if(st!=='fly')return;paused=!paused;$('b-p').textContent=paused?'Resume':'Pause'}
+function mute(){muted=!muted;$('b-m').textContent=muted?'Sound off':'Sound on'}
+
+const km={ArrowLeft:'L',KeyA:'L',ArrowRight:'R',KeyD:'R',ArrowUp:'T',KeyW:'T',Space:'T'};
+addEventListener('keydown',e=>{
+  if(e.code==='KeyP'){pause();return}
+  if(e.code==='KeyM'){mute();return}
+  const k=km[e.code];if(!k)return;e.preventDefault();
+  if(k==='T'&&!e.repeat&&go())return;
+  keys[k]=true;
+});
+addEventListener('keyup',e=>{const k=km[e.code];if(k)keys[k]=false});
+addEventListener('blur',()=>{keys.L=keys.R=keys.T=false});
+[['b-l','L'],['b-t','T'],['b-r','R']].forEach(([id,k])=>{
+  const b=$(id);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);if(k==='T'&&go())return;keys[k]=true;b.classList.add('on')});
+  const up=()=>{keys[k]=false;b.classList.remove('on')};
+  b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('lostpointercapture',up);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+$('b-p').addEventListener('click',pause);
+$('b-m').addEventListener('click',()=>{audio();mute()});
+cv.addEventListener('pointerdown',()=>{if(st!=='fly')go()});
+
+setLevel();
+let last=performance.now();
+function frame(t){
+  const dt=Math.min((t-last)/1000,0.05);last=t;
+  if(!paused){
+    clock+=dt;
+    if(st==='fly'){for(let i=0;i<4&&st==='fly';i++)step(dt/4);emit(dt)}
+    else thrusting=false;
+    updParts(dt);
+  }
+  thrustSound();draw();hud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
