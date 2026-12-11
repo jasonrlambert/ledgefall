@@ -4,4 +4,6 @@ A small lunar-landing arcade game in one HTML file. Steer the lander with thrust
 
 **Play:** https://jasonrlambert.github.io/ledgefall/
 
+The view zooms in close when you get near the ground, so you can line up the final touchdown.
+
 Controls: ↑ / W / Space thrust · ← → / A D turn · P pause · M sound. Touch buttons on phones and tablets.
