@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ledgefall</title>
 <meta name="claude:search" content="Ledgefall is a lunar landing arcade game: steer a small lander with thrust and rotation and set it down gently on flat ledges in jagged moon mountains. Narrow ledges score more, the view zooms in close for the final touchdown, and the ledges get narrower each level. It uses real lunar gravity, a lander that gets lighter as fuel burns, turning with momentum, and dust that sprays flat in a vacuum. It has a starry night sky with Earth overhead, a gold-foil lander, an instrument panel and touch buttons. A moon lander, gravity and thrust game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,7 +16,12 @@ header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bott
 h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;color:var(--gold);font-weight:700}
 header p{margin:0;color:var(--dim)}
 .console{background:var(--panel);border:2px solid var(--edge);border-radius:18px;padding:12px;box-shadow:0 20px 60px #0008}
+.console{display:flex;flex-direction:column}
+.mid{display:contents}
+.row{order:1}
+.stage{display:flex;justify-content:center;align-items:center}
 canvas{display:block;width:100%;aspect-ratio:5/3;border-radius:10px;background:#050816;touch-action:none}
+#b-f{display:none}
 .hud{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
 .hud div{background:#0d1229;border:1px solid var(--edge);border-radius:10px;padding:6px 10px}
 .hud span{display:block;font-size:13px;color:var(--dim)}
@@ -31,6 +36,33 @@ canvas{display:block;width:100%;aspect-ratio:5/3;border-radius:10px;background:#
 .pad button:focus-visible,.row button:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-top:12px;color:var(--dim);font-size:14px}
 .row button{font:600 15px "Chakra Petch",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--edge);background:transparent;color:var(--ink);cursor:pointer}
+
+/* Phone and tablet layout: game fills the screen, thumbs on the controls */
+.touch body{overflow:hidden;height:100dvh;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.touch main{max-width:none;height:100dvh;padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+.touch header,.touch .keys,.touch .hud .opt{display:none}
+.touch #b-f{display:inline-block}
+.touch .console{height:100%;padding:6px;border-radius:12px;gap:6px}
+.touch .mid{display:flex;flex-direction:column;flex:1;min-height:0;gap:6px}
+.touch .stage{flex:1;min-height:0;overflow:hidden;align-items:flex-end}
+.touch canvas{width:auto;aspect-ratio:auto}
+.touch .hud{grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:4px;margin:0}
+.touch .hud div{padding:2px 6px;border-radius:7px}
+.touch .hud span{font-size:11px;line-height:1.3}
+.touch .hud b{font-size:15px}
+.touch .hud .fuel{grid-column:auto}
+.touch .bar{height:4px;margin-top:2px}
+.touch .row{margin:0;justify-content:flex-end;gap:6px}
+.touch .row button{min-height:36px;padding:0 12px;font-size:14px}
+.touch .pad{margin:0;grid-template-columns:1fr 1fr .25fr 2fr;grid-template-areas:"l r . t"}
+.touch .pad button{min-height:76px;font-size:20px}
+.touch #b-l{grid-area:l}.touch #b-r{grid-area:r}.touch #b-t{grid-area:t}
+@media (orientation:landscape){
+  .touch .console{display:grid;grid-template-columns:minmax(84px,11vw) 1fr minmax(104px,14vw);grid-template-rows:1fr 1fr;grid-template-areas:"l mid t" "r mid t"}
+  .touch .mid{grid-area:mid}
+  .touch .pad{display:contents}
+  .touch .pad button{min-height:0;height:100%}
+}
 kbd{font:inherit;color:var(--ink);background:#232b52;border-radius:5px;padding:0 6px}
 </style>
 </head>
@@ -38,27 +70,29 @@ kbd{font:inherit;color:var(--ink);background:#232b52;border-radius:5px;padding:0
 <main>
 <header><h1>Ledgefall</h1><p>Land on the flat ledges. Narrow ledges score more.</p></header>
 <section class="console">
-<canvas id="cv" aria-label="Game screen"></canvas>
+<div class="mid">
+<div class="stage" id="stage"><canvas id="cv" aria-label="Game screen"></canvas></div>
 <div class="hud">
 <div><span>Score</span><b id="h-sc">0</b></div>
-<div><span>Best</span><b id="h-bs">0</b></div>
-<div><span>Level</span><b id="h-lv">1</b></div>
+<div class="opt"><span>Best</span><b id="h-bs">0</b></div>
+<div class="opt"><span>Level</span><b id="h-lv">1</b></div>
 <div><span>Landers</span><b id="h-sh">3</b></div>
 <div class="fuel"><span>Fuel</span><b id="h-fu">900</b><div class="bar"><i id="h-fb"></i></div></div>
 <div><span>Altitude</span><b id="h-al">0</b></div>
 <div><span>Sideways</span><b id="h-hs">0</b></div>
 <div><span>Down speed</span><b id="h-vs">0</b></div>
 <div><span>Tilt</span><b id="h-ti">0°</b></div>
-<div><span>Throttle</span><b id="h-wi">0%</b></div>
+<div class="opt"><span>Throttle</span><b id="h-wi">0%</b></div>
+</div>
+<div class="row">
+<span class="keys">Keys: <kbd>↑</kbd> <kbd>W</kbd> or <kbd>Space</kbd> thrust · <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>P</kbd> pause · <kbd>M</kbd> sound</span>
+<span><button id="b-f">Full screen</button> <button id="b-p">Pause</button> <button id="b-m">Sound on</button></span>
+</div>
 </div>
 <div class="pad">
 <button id="b-l" aria-label="Turn left">◀ Turn</button>
 <button id="b-t" aria-label="Thrust">Thrust</button>
 <button id="b-r" aria-label="Turn right">Turn ▶</button>
-</div>
-<div class="row">
-<span>Keys: <kbd>↑</kbd> <kbd>W</kbd> or <kbd>Space</kbd> thrust · <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>P</kbd> pause · <kbd>M</kbd> sound</span>
-<span><button id="b-p">Pause</button> <button id="b-m">Sound on</button></span>
 </div>
 </section>
 </main>
@@ -68,8 +102,17 @@ const W=1200,H=720,G0=16.2,F=95200,DRY=1900,RCS=3.2,WMAX=2.2,BURN=55,FMAX=1500,S
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 const $=id=>document.getElementById(id);
 let sc=1;
-const fit=()=>{const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.width*H/W*d);sc=cv.width/W};
-const ro=new ResizeObserver(fit);ro.observe(cv);fit();
+const stage=$('stage'),coarse=matchMedia('(pointer:coarse)');
+const setTouch=()=>document.documentElement.classList.toggle('touch',coarse.matches);
+setTouch();coarse.addEventListener('change',()=>{setTouch();fit()});
+const fit=()=>{
+  const b=stage.getBoundingClientRect(),d=window.devicePixelRatio||1,touch=coarse.matches;
+  let w=touch?Math.min(b.width,b.height*W/H):b.width;w=Math.max(1,Math.floor(w));
+  const h=Math.floor(w*H/W);
+  if(touch){cv.style.width=w+'px';cv.style.height=h+'px'}else{cv.style.width='';cv.style.height=''}
+  cv.width=Math.round(w*d);cv.height=Math.round(h*d);sc=cv.width/W;
+};
+const ro=new ResizeObserver(fit);ro.observe(stage);fit();
 
 const R=(a,b)=>a+Math.random()*(b-a);
 const stars=Array.from({length:170},()=>({x:R(0,W),y:R(0,H*0.75),r:R(0.4,1.6),p:R(0,6)}));
@@ -126,14 +169,14 @@ function land(p){
   const soft=s.vy<12,base=50*p.m,bonus=soft?50*p.m:0,fb=60*p.m;
   score+=base+bonus;fuel=Math.min(FMAX,fuel+fb);
   s.y=p.y-16;s.a=0;s.vx=s.vy=0;st='landed';
-  msg={t:soft?'Feather landing':'Touchdown',l:[`×${p.m} ledge: +${base+bonus} points`+(soft?' (soft bonus)':''),`+${fb} fuel`,'Space or Thrust for the next level']};
+  msg={t:soft?'Feather landing':'Touchdown',l:[`×${p.m} ledge: +${base+bonus} points`+(soft?' (soft bonus)':''),`+${fb} fuel`,(coarse.matches?'Thrust':'Space or Thrust')+' for the next level']};
   beep(660,0.12);setTimeout(()=>beep(990,0.18),130);saveBest();
 }
 function crash(why){
   st='crashed';ships--;boom();
   for(let i=0;i<70;i++){const a=R(0,6.28),v=R(30,220);parts.push({x:s.x,y:s.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-60,l:R(0.6,1.6),m:1.6,c:Math.random()<0.5?'#d9a441':'#cfd3dc',z:R(1.5,3.5),vac:1})}
-  if(ships<=0){st='over';saveBest();msg={t:'Mission over',l:[why,`Final score ${score}`,'Space or Thrust to play again']}}
-  else{if(fuel<250)fuel=250;msg={t:'Lander lost',l:[why,`${ships} lander${ships>1?'s':''} left`,'Space or Thrust to try this level again']}}
+  if(ships<=0){st='over';saveBest();msg={t:'Mission over',l:[why,`Final score ${score}`,(coarse.matches?'Thrust':'Space or Thrust')+' to play again']}}
+  else{if(fuel<250)fuel=250;msg={t:'Lander lost',l:[why,`${ships} lander${ships>1?'s':''} left`,(coarse.matches?'Thrust':'Space or Thrust')+' to try this level again']}}
 }
 function saveBest(){if(score>best){best=score;try{localStorage.setItem('ledgefall-best',best)}catch(e){}}}
 
@@ -241,12 +284,17 @@ function drawShip(){
 }
 function drawParts(){for(const p of parts){ctx.globalAlpha=Math.max(0,Math.min(1,p.l/p.m));ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,p.z,p.z)}ctx.globalAlpha=1}
 function panel(t,lines){
-  const w=560,h=90+lines.length*32,x=(W-w)/2,y=(H-h)/2-40;
+  const css=sc/(window.devicePixelRatio||1),k=Math.min(2.4,Math.max(1,13/(20*css)));
+  const w=Math.min(W-30,640*Math.max(1,k*0.85)),fs=20*k,lh=30*k,ts=40*Math.min(k,1.6);
+  ctx.font=`500 ${fs}px "Chakra Petch",sans-serif`;
+  const out=[];
+  for(const l of lines){let cur='';for(const word of l.split(' ')){const tr=cur?cur+' '+word:word;if(ctx.measureText(tr).width>w-36&&cur){out.push(cur);cur=word}else cur=tr}out.push(cur)}
+  const h=ts+40+out.length*lh,x=(W-w)/2,y=Math.max(8,(H-h)/2-30);
   ctx.fillStyle='#0a0e1fe6';ctx.strokeStyle='#2a3463';ctx.lineWidth=2;
   ctx.beginPath();ctx.roundRect(x,y,w,h,16);ctx.fill();ctx.stroke();
-  ctx.textAlign='center';ctx.fillStyle='#ffb347';ctx.font='700 40px "Chakra Petch",sans-serif';ctx.fillText(t,W/2,y+54);
-  ctx.fillStyle='#e9ecf6';ctx.font='500 20px "Chakra Petch",sans-serif';
-  lines.forEach((l,i)=>ctx.fillText(l,W/2,y+94+i*32));
+  ctx.textAlign='center';ctx.fillStyle='#ffb347';ctx.font=`700 ${ts}px "Chakra Petch",sans-serif`;ctx.fillText(t,W/2,y+ts+8);
+  ctx.fillStyle='#e9ecf6';ctx.font=`500 ${fs}px "Chakra Petch",sans-serif`;
+  out.forEach((l,i)=>ctx.fillText(l,W/2,y+ts+20+lh*(i+0.8)));
 }
 function draw(){
   ctx.setTransform(sc,0,0,sc,0,0);
@@ -255,9 +303,9 @@ function draw(){
   drawLand();drawParts();drawShip();
   ctx.setTransform(sc,0,0,sc,0,0);
   if(st==='fly'){const alt=ground(s.x)-(s.y+16),on=alt<17;if(on&&!contact)beep(1400,0.08);contact=on;
-    if(on){ctx.fillStyle='#5ee6ff';ctx.font='600 18px "Chakra Petch",sans-serif';ctx.textAlign='left';ctx.fillText('Contact light',20,60)}}
-  if(cam.z>1.15&&!msg){ctx.globalAlpha=Math.min(1,(cam.z-1.15)*2);ctx.fillStyle='#5ee6ff';ctx.font='600 18px "Chakra Petch",sans-serif';ctx.textAlign='left';ctx.fillText('Close-up view',20,34);ctx.globalAlpha=1}
-  if(st==='title')panel('Ledgefall',['Set the lander down on a flat ledge.','Touch down under 3 m/s, drifting under 1.2 m/s, tilted under 12°.','Turning has momentum: tap the other way to stop.','Space or Thrust to launch']);
+    if(on){ctx.fillStyle='#5ee6ff';const lk=Math.max(1,12/(18*sc/(window.devicePixelRatio||1)));ctx.font=`600 ${18*lk}px "Chakra Petch",sans-serif`;ctx.textAlign='left';ctx.fillText('Contact light',20,34+44*lk)}}
+  if(cam.z>1.15&&!msg){ctx.globalAlpha=Math.min(1,(cam.z-1.15)*2);ctx.fillStyle='#5ee6ff';const ck=Math.max(1,12/(18*sc/(window.devicePixelRatio||1)));ctx.font=`600 ${18*ck}px "Chakra Petch",sans-serif`;ctx.textAlign='left';ctx.fillText('Close-up view',20,16+18*ck);ctx.globalAlpha=1}
+  if(st==='title')panel('Ledgefall',['Set the lander down on a flat ledge.','Touch down under 3 m/s, drifting under 1.2 m/s, tilted under 12°.','Turning has momentum: tap the other way to stop.',(coarse.matches?'Tap Thrust to launch':'Space or Thrust to launch')]);
   else if(msg)panel(msg.t,msg.l);
   else if(paused)panel('Paused',['P or the Pause button to resume']);
 }
@@ -332,6 +380,10 @@ addEventListener('blur',()=>{keys.L=keys.R=keys.T=false});
   b.addEventListener('contextmenu',e=>e.preventDefault());
 });
 $('b-p').addEventListener('click',pause);
+$('b-f').addEventListener('click',()=>{const el=document.documentElement;
+  if(document.fullscreenElement){document.exitFullscreen&&document.exitFullscreen()}
+  else if(el.requestFullscreen){el.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}}).catch(()=>{})}});
+document.addEventListener('fullscreenchange',()=>{$('b-f').textContent=document.fullscreenElement?'Exit full screen':'Full screen'});
 $('b-m').addEventListener('click',()=>{audio();mute()});
 cv.addEventListener('pointerdown',()=>{if(st!=='fly')go()});
 
